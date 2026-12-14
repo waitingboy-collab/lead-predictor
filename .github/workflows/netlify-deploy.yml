@@ -1,0 +1,24 @@
+# Triggers a Netlify production build whenever main changes
+# (e.g. after a pull request is merged). Netlify then pulls the
+# repository and publishes it as configured in netlify.toml.
+name: Deploy to Netlify
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  trigger-netlify-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call Netlify build hook
+        env:
+          NETLIFY_BUILD_HOOK_URL: ${{ secrets.NETLIFY_BUILD_HOOK_URL }}
+        run: |
+          if [ -z "$NETLIFY_BUILD_HOOK_URL" ]; then
+            echo "::error::Secret NETLIFY_BUILD_HOOK_URL is not set"
+            exit 1
+          fi
+          curl --fail --silent --show-error -X POST -d '{}' "$NETLIFY_BUILD_HOOK_URL"
+          echo "Netlify build triggered for ${GITHUB_SHA::7}"
