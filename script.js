@@ -10,6 +10,8 @@
 const $ = (id) => document.getElementById(id);
 
 const els = {
+  language: $('language'),
+  currency: $('currency'),
   start: $('campaign-start'),
   end: $('campaign-end'),
   revenue: $('total-revenue'),
@@ -88,14 +90,154 @@ function niceStep(max, target = 6) {
   return Math.max(1, nice * magnitude);
 }
 
+/* ---------- i18n: language & currency ---------- */
+
+const TRANSLATIONS = {
+  en: {
+    locale: 'en-US',
+    language: 'Language',
+    currency: 'Currency',
+    campaignStart: 'Campaign Start',
+    campaignEnd: 'Campaign End',
+    totalRevenue: 'Total Revenue',
+    avgOrderValue: 'Avg. Order Value',
+    chartTitle: 'Funnel by month',
+    months: 'Months',
+    people: 'people',
+    month: 'Month',
+    prospects: 'Prospects',
+    leads: 'Leads',
+    customers: 'Customers',
+    leadRate: 'Lead Response Rate',
+    prospectRate: 'Prospect Response Rate',
+    rates: 'Response rates',
+  },
+  bg: {
+    locale: 'bg-BG',
+    language: 'Език',
+    currency: 'Валута',
+    campaignStart: 'Начало на кампанията',
+    campaignEnd: 'Край на кампанията',
+    totalRevenue: 'Общи приходи',
+    avgOrderValue: 'Средна стойност на поръчка',
+    chartTitle: 'Фуния по месеци',
+    months: 'Месеци',
+    people: 'души',
+    month: 'Месец',
+    prospects: 'Потенциални',
+    leads: 'Лийдове',
+    customers: 'Клиенти',
+    leadRate: 'Отговор на лийдове',
+    prospectRate: 'Отговор на потенциални',
+    rates: 'Нива на отговор',
+  },
+  de: {
+    locale: 'de-DE',
+    language: 'Sprache',
+    currency: 'Währung',
+    campaignStart: 'Kampagnenstart',
+    campaignEnd: 'Kampagnenende',
+    totalRevenue: 'Gesamtumsatz',
+    avgOrderValue: 'Ø Bestellwert',
+    chartTitle: 'Trichter nach Monat',
+    months: 'Monate',
+    people: 'Personen',
+    month: 'Monat',
+    prospects: 'Interessenten',
+    leads: 'Leads',
+    customers: 'Kunden',
+    leadRate: 'Lead-Antwortrate',
+    prospectRate: 'Interessenten-Antwortrate',
+    rates: 'Antwortraten',
+  },
+};
+
+const STORAGE_KEY = 'leadpredictor:prefs';
+
+const state = {
+  lang: 'en',
+  currency: 'USD',
+};
+
+const t = (key) => TRANSLATIONS[state.lang][key] ?? TRANSLATIONS.en[key] ?? key;
+const locale = () => t('locale');
+
+/** Narrow currency symbol for the current locale, e.g. "$", "€", "лв.". */
+function currencySymbol(code) {
+  const parts = new Intl.NumberFormat(locale(), {
+    style: 'currency',
+    currency: code,
+    currencyDisplay: 'narrowSymbol',
+  }).formatToParts(0);
+  return parts.find((part) => part.type === 'currency')?.value ?? code;
+}
+
+function applyLanguage() {
+  document.documentElement.lang = state.lang;
+  document.querySelectorAll('[data-i18n]').forEach((el) => {
+    el.textContent = t(el.dataset.i18n);
+  });
+  document.querySelector('.rates').setAttribute('aria-label', t('rates'));
+
+  // Currency option labels in the selected language, e.g. "€ Euro" / "€ евро".
+  const names = new Intl.DisplayNames([locale()], { type: 'currency' });
+  for (const option of els.currency.options) {
+    const name = names.of(option.value);
+    option.textContent = `${currencySymbol(option.value)} ${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+  }
+}
+
+function applyCurrency() {
+  const symbol = currencySymbol(state.currency);
+  document.querySelectorAll('[data-currency-symbol]').forEach((el) => {
+    el.textContent = symbol;
+  });
+}
+
+function loadPreferences() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)) ?? {};
+    if (saved.lang in TRANSLATIONS) state.lang = saved.lang;
+    if ([...els.currency.options].some((o) => o.value === saved.currency)) {
+      state.currency = saved.currency;
+    }
+  } catch {
+    /* ignore corrupt or unavailable storage */
+  }
+  els.language.value = state.lang;
+  els.currency.value = state.currency;
+}
+
+function savePreferences() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    /* storage may be disabled – preferences just won't persist */
+  }
+}
+
+els.language.addEventListener('change', () => {
+  state.lang = els.language.value;
+  applyLanguage();
+  applyCurrency();
+  savePreferences();
+  update();
+});
+
+els.currency.addEventListener('change', () => {
+  state.currency = els.currency.value;
+  applyCurrency();
+  savePreferences();
+});
+
 /* ---------- Formatting ---------- */
 
 function formatNumber(value) {
-  return new Intl.NumberFormat('en-US').format(value);
+  return new Intl.NumberFormat(locale()).format(value);
 }
 
 function formatPercent(value, digits = 0) {
-  return new Intl.NumberFormat('en-US', {
+  return new Intl.NumberFormat(locale(), {
     style: 'percent',
     minimumFractionDigits: digits,
     maximumFractionDigits: digits === 0 ? 1 : digits,
@@ -169,7 +311,7 @@ function renderAxis(axisMax, step) {
     const tick = document.createElement('span');
     tick.className = 'chart__tick';
     tick.style.left = pct(value, axisMax);
-    tick.textContent = `${formatNumber(value)} people`;
+    tick.textContent = `${formatNumber(value)} ${t('people')}`;
     chart.xAxis.append(tick);
   }
 }
@@ -214,10 +356,10 @@ function renderChart(funnel, months) {
 
 function tooltipText(row) {
   return [
-    `Month #${row.month}`,
-    `Prospects: ${formatNumber(row.prospects)}`,
-    `Leads: ${formatNumber(row.leads)}`,
-    `Customers: ${formatNumber(row.customers)}`,
+    `${t('month')} #${row.month}`,
+    `${t('prospects')}: ${formatNumber(row.prospects)}`,
+    `${t('leads')}: ${formatNumber(row.leads)}`,
+    `${t('customers')}: ${formatNumber(row.customers)}`,
   ];
 }
 
@@ -274,8 +416,11 @@ function update() {
 
 /* ---------- Init ---------- */
 
-document.querySelectorAll('input, select').forEach((control) => {
+document.querySelectorAll('input').forEach((control) => {
   control.addEventListener('input', update);
 });
 
+loadPreferences();
+applyLanguage();
+applyCurrency();
 update();
