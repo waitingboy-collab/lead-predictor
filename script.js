@@ -277,9 +277,19 @@ function renderSlider(slider, output) {
   output.textContent = formatPercent(Number(value), 2);
 }
 
+/** Briefly highlights a card whose number just changed. */
+function pulse(card) {
+  card.classList.remove('is-changed');
+  void card.offsetWidth; // restart the CSS animation
+  card.classList.add('is-changed');
+}
+
 function renderStats(funnel, percentages) {
   for (const stage of STAGES) {
-    $(`${stage}-value`).textContent = formatNumber(funnel[stage]);
+    const valueEl = $(`${stage}-value`);
+    const text = formatNumber(funnel[stage]);
+    if (valueEl.textContent !== text) pulse(valueEl.closest('.stat'));
+    valueEl.textContent = text;
     $(`${stage}-percent`).textContent = formatPercent(percentages[stage]);
     $(`${stage}-fill`).style.width = `${percentages[stage]}%`;
   }
