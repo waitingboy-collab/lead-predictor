@@ -52,6 +52,42 @@ function toPercentages(funnel) {
   );
 }
 
+/* ---------- Monthly breakdown (chart data) ---------- */
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const AVG_MONTH_DAYS = 365.25 / 12;
+const MAX_MONTHS = 24;
+
+/** Number of (started) months in the campaign, at least 1. */
+function monthsBetween(start, end) {
+  if (!(start instanceof Date) || !(end instanceof Date) || end <= start) return 1;
+  const days = (end - start) / DAY_MS;
+  return Math.min(MAX_MONTHS, Math.max(1, Math.ceil(days / AVG_MONTH_DAYS - EPSILON)));
+}
+
+/** Cumulative people per stage at the end of each month (linear ramp). */
+function monthlyBreakdown(funnel, months) {
+  return Array.from({ length: months }, (_, i) => {
+    const share = (i + 1) / months;
+    return {
+      month: i + 1,
+      prospects: Math.round(funnel.prospects * share),
+      leads: Math.round(funnel.leads * share),
+      customers: Math.round(funnel.customers * share),
+    };
+  });
+}
+
+/** "Nice" axis step (1, 2, 5 × 10^n) so we get about `target` ticks. */
+function niceStep(max, target = 6) {
+  if (max <= 0) return 1;
+  const rough = max / target;
+  const magnitude = 10 ** Math.floor(Math.log10(rough));
+  const norm = rough / magnitude;
+  const nice = norm < 1.5 ? 1 : norm < 3 ? 2 : norm < 7 ? 5 : 10;
+  return Math.max(1, nice * magnitude);
+}
+
 /* ---------- Formatting ---------- */
 
 function formatNumber(value) {
@@ -75,8 +111,14 @@ function readNumber(input) {
   return value;
 }
 
+function readDate(input) {
+  return input.value ? new Date(`${input.value}T00:00:00`) : null;
+}
+
 function readInputs() {
   return {
+    start: readDate(els.start),
+    end: readDate(els.end),
     revenue: readNumber(els.revenue),
     orderValue: readNumber(els.orderValue),
     leadRate: Number(els.leadRate.value) / 100,
@@ -101,12 +143,133 @@ function renderStats(funnel, percentages) {
   }
 }
 
+/* ---------- Chart ---------- */
+
+const chart = {
+  area: $('chart-area'),
+  grid: $('chart-grid'),
+  rows: $('chart-rows'),
+  xAxis: $('chart-x-axis'),
+  tooltip: $('chart-tooltip'),
+  data: [],
+};
+
+const pct = (value, max) => `${max > 0 ? (value / max) * 100 : 0}%`;
+
+function renderAxis(axisMax, step) {
+  chart.grid.replaceChildren();
+  chart.xAxis.replaceChildren();
+
+  for (let value = 0; value <= axisMax + EPSILON; value += step) {
+    const line = document.createElement('span');
+    line.className = 'chart__gridline';
+    line.style.left = pct(value, axisMax);
+    chart.grid.append(line);
+
+    const tick = document.createElement('span');
+    tick.className = 'chart__tick';
+    tick.style.left = pct(value, axisMax);
+    tick.textContent = `${formatNumber(value)} people`;
+    chart.xAxis.append(tick);
+  }
+}
+
+function renderChart(funnel, months) {
+  chart.data = monthlyBreakdown(funnel, months);
+
+  const step = niceStep(funnel.prospects);
+  const axisMax = Math.max(step, Math.ceil(funnel.prospects / step) * step);
+  renderAxis(axisMax, step);
+
+  chart.rows.replaceChildren(
+    ...chart.data.map((row, index) => {
+      const item = document.createElement('div');
+      item.className = 'chart__row';
+      item.setAttribute('role', 'listitem');
+      item.tabIndex = 0;
+      item.dataset.index = String(index);
+      item.setAttribute('aria-label', tooltipText(row).join(', '));
+
+      const label = document.createElement('span');
+      label.className = 'chart__month';
+      label.textContent = String(row.month);
+
+      const track = document.createElement('div');
+      track.className = 'chart__track';
+      for (const stage of STAGES) {
+        const bar = document.createElement('span');
+        bar.className = `chart__bar chart__bar--${stage}`;
+        bar.style.width = pct(row[stage], axisMax);
+        track.append(bar);
+      }
+
+      item.append(label, track);
+      return item;
+    })
+  );
+  hideTooltip();
+}
+
+/* ---------- Tooltip ---------- */
+
+function tooltipText(row) {
+  return [
+    `Month #${row.month}`,
+    `Prospects: ${formatNumber(row.prospects)}`,
+    `Leads: ${formatNumber(row.leads)}`,
+    `Customers: ${formatNumber(row.customers)}`,
+  ];
+}
+
+function showTooltip(rowEl, clientX) {
+  const row = chart.data[Number(rowEl.dataset.index)];
+  if (!row) return;
+
+  chart.tooltip.replaceChildren(
+    ...tooltipText(row).map((line) => {
+      const div = document.createElement('div');
+      div.textContent = line;
+      return div;
+    })
+  );
+  chart.tooltip.hidden = false;
+
+  // Position next to the cursor (or the bar end when focused via keyboard),
+  // clamped so the tooltip never leaves the chart area.
+  const area = chart.area.getBoundingClientRect();
+  const rowBox = rowEl.getBoundingClientRect();
+  const barEnd = rowEl.querySelector('.chart__bar--prospects').getBoundingClientRect().right;
+  const anchorX = (clientX ?? barEnd) - area.left + 12;
+  const maxX = area.width - chart.tooltip.offsetWidth - 4;
+  const top = rowBox.top - area.top + rowBox.height / 2 - chart.tooltip.offsetHeight / 2;
+
+  chart.tooltip.style.left = `${Math.max(0, Math.min(anchorX, maxX))}px`;
+  chart.tooltip.style.top = `${Math.max(0, top)}px`;
+}
+
+function hideTooltip() {
+  chart.tooltip.hidden = true;
+}
+
+chart.rows.addEventListener('pointermove', (event) => {
+  const rowEl = event.target.closest('.chart__row');
+  if (rowEl) showTooltip(rowEl, event.clientX);
+  else hideTooltip();
+});
+chart.rows.addEventListener('pointerleave', hideTooltip);
+chart.rows.addEventListener('focusin', (event) => showTooltip(event.target));
+chart.rows.addEventListener('focusout', hideTooltip);
+
+/* ---------- Update cycle ---------- */
+
 function update() {
   renderSlider(els.leadRate, els.leadRateValue);
   renderSlider(els.prospectRate, els.prospectRateValue);
 
-  const funnel = calculateFunnel(readInputs());
+  const inputs = readInputs();
+  const funnel = calculateFunnel(inputs);
   renderStats(funnel, toPercentages(funnel));
+  renderChart(funnel, monthsBetween(inputs.start, inputs.end));
 }
 
 /* ---------- Init ---------- */
