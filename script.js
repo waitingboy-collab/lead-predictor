@@ -384,9 +384,10 @@ function showTooltip(rowEl, clientX) {
   const anchorX = (clientX ?? barEnd) - area.left + 12;
   const maxX = area.width - chart.tooltip.offsetWidth - 4;
   const top = rowBox.top - area.top + rowBox.height / 2 - chart.tooltip.offsetHeight / 2;
+  const maxY = area.height - chart.tooltip.offsetHeight - 4;
 
   chart.tooltip.style.left = `${Math.max(0, Math.min(anchorX, maxX))}px`;
-  chart.tooltip.style.top = `${Math.max(0, top)}px`;
+  chart.tooltip.style.top = `${Math.max(0, Math.min(top, maxY))}px`;
 }
 
 function hideTooltip() {
