@@ -37,6 +37,10 @@ Open `index.html` in a browser, or serve the folder:
 npx serve .
 ```
 
+## Deployment
+
+The Netlify site is linked to this repository: every merge into `main` triggers a new production deploy automatically (static publish of the repo root, configured in `netlify.toml`).
+
 ## Workflow
 
 All changes went through feature branches and pull requests into `main`, including one change that was reverted with `git revert` (see PR #6 and PR #7).
