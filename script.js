@@ -80,13 +80,16 @@ function monthlyBreakdown(funnel, months) {
   });
 }
 
-/** "Nice" axis step (1, 2, 5 × 10^n) so we get about `target` ticks. */
-function niceStep(max, target = 6) {
+/**
+ * Smallest "nice" axis step (1, 2, 5 × 10^n) that covers `max` in at most
+ * `maxIntervals` intervals, so the tick labels are guaranteed to fit.
+ */
+function niceStep(max, maxIntervals = 6) {
   if (max <= 0) return 1;
-  const rough = max / target;
+  const rough = max / maxIntervals;
   const magnitude = 10 ** Math.floor(Math.log10(rough));
   const norm = rough / magnitude;
-  const nice = norm < 1.5 ? 1 : norm < 3 ? 2 : norm < 7 ? 5 : 10;
+  const nice = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10;
   return Math.max(1, nice * magnitude);
 }
 
@@ -298,6 +301,26 @@ const chart = {
 
 const pct = (value, max) => `${max > 0 ? (value / max) * 100 : 0}%`;
 
+/**
+ * How many axis intervals fit without the tick labels overlapping, based on
+ * the current axis width (fewer ticks on phones, more on wide screens).
+ */
+function maxAxisIntervals(maxValue) {
+  const width = chart.xAxis.clientWidth;
+  if (!width) return 6;
+
+  // Measure a worst-case label with the real tick styles.
+  const probe = document.createElement('span');
+  probe.className = 'chart__tick';
+  probe.style.visibility = 'hidden';
+  probe.textContent = `${formatNumber(Math.ceil(maxValue * 2))} ${t('people')}`;
+  chart.xAxis.append(probe);
+  const labelWidth = probe.offsetWidth + 12; // + minimum gap between labels
+  probe.remove();
+
+  return Math.max(2, Math.floor(width / labelWidth));
+}
+
 function renderAxis(axisMax, step) {
   chart.grid.replaceChildren();
   chart.xAxis.replaceChildren();
@@ -319,7 +342,7 @@ function renderAxis(axisMax, step) {
 function renderChart(funnel, months) {
   chart.data = monthlyBreakdown(funnel, months);
 
-  const step = niceStep(funnel.prospects);
+  const step = niceStep(funnel.prospects, maxAxisIntervals(funnel.prospects));
   const axisMax = Math.max(step, Math.ceil(funnel.prospects / step) * step);
   renderAxis(axisMax, step);
 
@@ -420,6 +443,17 @@ function update() {
 document.querySelectorAll('input').forEach((control) => {
   control.addEventListener('input', update);
 });
+
+// Re-render when the chart width changes (rotation, window resize) so the
+// number of axis ticks always fits the available space.
+let lastAxisWidth = 0;
+new ResizeObserver(() => {
+  const width = chart.xAxis.clientWidth;
+  if (width !== lastAxisWidth) {
+    lastAxisWidth = width;
+    update();
+  }
+}).observe(chart.xAxis);
 
 loadPreferences();
 applyLanguage();
